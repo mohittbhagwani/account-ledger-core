@@ -1,0 +1,257 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Architecture &amp; Trade-offs</title>
+<style>
+@page { size: A4; margin: 12mm 12mm 11mm 12mm; }
+* { box-sizing: border-box; }
+body { font-family: "Charter","Georgia",serif; font-size: 8.9pt; line-height: 1.32;
+       color: #16181d; margin: 0; }
+h1 { font-size: 15.5pt; margin: 0 0 0.8mm; letter-spacing: -0.2px; }
+.sub { font-size: 8.6pt; color: #5b6270; margin: 0 0 1.5mm; }
+.rule { border-bottom: 1.6px solid #16181d; margin-bottom: 3mm; }
+h2 { font-size: 10.4pt; margin: 3.4mm 0 1.3mm; padding-bottom: 0.6mm;
+     border-bottom: 0.6px solid #c2c7d0; letter-spacing: -0.1px; }
+h2 .n { color: #8a9098; font-weight: normal; margin-right: 2.5mm; }
+h3 { font-size: 9pt; margin: 2.3mm 0 1mm; }
+p { margin: 0 0 1.5mm; }
+ul, ol { margin: 0 0 1.8mm; padding-left: 4.6mm; }
+li { margin-bottom: 0.6mm; }
+table { width: 100%; border-collapse: collapse; margin: 1.2mm 0 2mm; font-size: 7.95pt; }
+th { text-align: left; background: #eef0f4; border-bottom: 1px solid #b6bcc6;
+     padding: 1mm 1.4mm; font-weight: 600; }
+td { padding: 1mm 1.4mm; border-bottom: 0.5px solid #dfe2e8; vertical-align: top; }
+tr:nth-child(even) td { background: #fafbfc; }
+code, .m { font-family: "SF Mono","Menlo",monospace; font-size: 0.87em;
+           background: #f0f2f5; padding: 0.3mm 0.9mm; border-radius: 1.5px; }
+.key { background: #fbf7e8; border-left: 2.4px solid #b8901f; padding: 1.5mm 2.2mm;
+       margin: 1.6mm 0 2mm; }
+.key b { display: block; margin-bottom: 0.8mm; font-size: 8.9pt; }
+strong { font-weight: 600; }
+.no { color: #a4262c; font-weight: 600; }
+.yes { color: #17663a; font-weight: 600; }
+.foot { margin-top: 3mm; padding-top: 1.4mm; border-top: 0.6px solid #c2c7d0;
+        font-size: 8.1pt; color: #5b6270; }
+.avoid { page-break-inside: avoid; }
+</style></head><body>
+
+<h1>Architecture &amp; Trade-offs</h1>
+<p class="sub">In-memory account ledger core &middot; <span class="m">github.com/mohittbhagwani/account-ledger-core</span> &middot; 28 August 2026</p>
+<div class="rule"></div>
+
+<p>Written against the implementation as built, not against an idealised version of it. Where the code
+is wrong for production I have said so rather than describing what it should have done.</p>
+
+<h2><span class="n">1</span>Append-only at scale</h2>
+
+<h3>What breaks first is not what people expect</h3>
+<p>At 100&times; the event volume across the same six-day window, <strong>nothing breaks.</strong> That is roughly
+1,600 postings in a heap list; the whole replay stays under a millisecond. Volume is the axis everyone
+worries about and it is the safe one.</p>
+
+<p>The axis that breaks is <strong>retention</strong>, and it breaks through the fee sweep rather than through memory.
+<code>OverdraftFeeAssessor.sweep</code> re-examines every day from the first to the closing day at
+<em>every</em> close &mdash; a direct consequence of resolving backdating as value-date-true &mdash; and each of those
+days calls <code>closingBalance()</code>, which folds the entire posting list under a value-date filter.
+There is no index on <span class="m">(account, value_date)</span>, so each fold is O(P) over all postings,
+not over the account's own.</p>
+
+<table class="avoid">
+<tr><th style="width:31%">Cost of one day close</th><th>Accounts &times; days-so-far &times; total postings</th></tr>
+<tr><td>Six-day fixture</td><td>2 &times; 6 &times; 16 &asymp; 200 posting visits &mdash; free</td></tr>
+<tr><td>100&times; volume, same window</td><td>2 &times; 6 &times; 1,600 &asymp; 19k &mdash; still free</td></tr>
+<tr><td>Same volume, held one year</td><td>quadratic in days: the sweep alone is <span class="m">A &times; P &times; D&sup2;/2</span> across the window</td></tr>
+</table>
+
+<p><strong>The design is linear in volume and quadratic in retention.</strong> A ledger that is fast on day 6 is
+unusable on day 600, at unchanged throughput.</p>
+
+<h3>Where unbounded state accumulates</h3>
+<ul>
+<li><strong>The posting list</strong> &mdash; never compacted, because append-only forbids deletion, and scanned in
+full for every balance question.</li>
+<li><strong>The sweep's day range</strong> &mdash; unbounded <em>work</em>, not merely state. This is the sharpest one:
+history is re-interrogated at every close forever.</li>
+<li><strong>Hold records</strong> &mdash; <code>activeHolds()</code> rebuilds a map over every hold the account has
+ever had; discharged authorizations are never pruned from the fold.</li>
+<li><strong>Six derived streams</strong> (decisions, fee assessments, accruals, capitalisations, day closes, notes)
+grow monotonically with no retention policy.</li>
+<li><strong>Capitalisation holds its accruals by value</strong>, so the object graph grows with the accrual period
+rather than referencing it.</li>
+</ul>
+
+<h3>Cheapest structural change</h3>
+<div class="key">
+<b>Sealed-day balance checkpoints, plus a back-value horizon H.</b>
+A derived <span class="m">DayCheckpoint(account, day, closing_balance)</span> appended when a day seals; balance
+queries fold forward from the latest checkpoint instead of from zero; the sweep range narrows from
+<span class="m">first_day..closing_day</span> to <span class="m">max(first_day, closing_day &minus; H)..closing_day</span>.
+Cost becomes a function of H &mdash; a constant &mdash; instead of the life of the system.
+</div>
+<p>It is the cheapest because it is <strong>purely additive</strong>. No change to the event model, no change to any
+rule, no schema redesign; checkpoints are themselves append-only records, so the discipline survives intact.
+<code>Journal.BalanceQuery</code> is the only code that changes.</p>
+<p>Two honest caveats. The full fold must remain the <em>definition</em> of a balance, with checkpoints treated as
+a cache that a periodic reconciliation validates &mdash; a checkpoint that disagrees with its fold is a defect and
+must be detectable, not authoritative. And H is not an engineering constant: it is the point beyond which a
+late entry can no longer be applied automatically, which makes it a business decision. That is why it is also
+the control in section 2.</p>
+
+<h2><span class="n">2</span>Value-dated entries in production</h2>
+
+<p>Value dating means the past is writable. Every downstream consumer of a balance has therefore been given a
+figure that can change after they consumed it, and most of them have no mechanism to notice.</p>
+
+<table class="avoid">
+<tr><th style="width:23%">Surface</th><th>Exposure created</th></tr>
+<tr><td>Customer statements</td><td>A dispatched statement becomes wrong retrospectively. Requires statement
+versioning or a restatement policy, and a decision on whether the customer is notified.</td></tr>
+<tr><td>Interest</td><td>Accruals are recomputed from the settled ledger, so interest already reported &mdash; and
+possibly already paid &mdash; is restated. Needs a correction posting with its own audit identity.</td></tr>
+<tr><td>Fees</td><td>The fixture assessed AED 75.00 of overdraft fees on one day, value-dated into two days that
+had already closed clean. The customer is charged for days they were told were fine.</td></tr>
+<tr><td>Accounting period</td><td>An entry booked after month-end but value-dated before it reopens a closed
+period. Adjusting versus non-adjusting is an IAS 10 judgement, and someone must own it.</td></tr>
+<tr><td>CBUAE returns</td><td>Regulatory returns are as-of a date. Restating a prior date after filing can
+require refiling; balance-derived metrics move underneath a submitted figure.</td></tr>
+<tr><td>VAT</td><td>An explicit fee's tax point versus its value date. Fee-based charges are generally
+standard-rated in the UAE while margin income is exempt, so a fee back-valued across a return boundary raises
+which period it belongs to. Treatment to be confirmed with tax advisors.</td></tr>
+<tr><td>AML / CFT</td><td>Backdating is a manipulation vector in its own right: it can reorder activity around
+monitoring thresholds, or make a balance appear adequate on a reporting date. The <em>capability</em> is the risk,
+not only the entry.</td></tr>
+<tr><td>Consumer protection</td><td>CBUAE consumer-protection standards expect fee transparency and prior
+notification. A retroactively assessed fee is difficult to reconcile with notify-before-charge.</td></tr>
+<tr><td>Scheme reconciliation</td><td>Counterparty and scheme files are date-bound; a back-valued posting
+desynchronises the ledger from their view of the same day.</td></tr>
+</table>
+
+<p>One exposure is already demonstrated rather than hypothesised: the repository ships a deliberately failing
+test showing fees surviving the reversal of the entry that caused them &mdash; AED 75.10 including suppressed
+interest, on ten events. At production volume that is systematic over-charging with a remediation obligation
+attached.</p>
+
+<div class="key">
+<b>Control to add before go-live: a hard back-value horizon enforced at ingress, with breaches routed to a maker-checker queue.</b>
+Admit an entry automatically only where <span class="m">booking_date &minus; H &le; value_date &le; booking_date</span>, with H set
+strictly shorter than the accounting-period close cycle. Forward dating requires separate approval. Anything
+outside the window is refused from the automatic path into an exception queue needing a second, named
+approver, and that approval is written into the journal as a first-class record.
+</div>
+
+<p>I would add this one ahead of any other because it is the only control that bounds all three surfaces at
+once: <strong>operational</strong> (no ordinary entry can reopen a closed period, so statements and returns have a known
+blast radius), <strong>regulatory</strong> (backdating becomes an authorised, attributable, reviewable act rather than an
+ordinary property of an event &mdash; which is precisely the AML control), and <strong>technical</strong> (it supplies the H
+that section 1 needs to stop the sweep growing without bound).</p>
+
+<p>The gap it closes is concrete. The implementation today accepts <em>arbitrary</em> backdating: the fixture's
+debit reached back three days, and nothing in the code would have stopped it reaching back three years.</p>
+
+<h2><span class="n">3</span>Authorization lifecycle</h2>
+
+<p>In this model an authorization ends only by a <span class="m">RELEASE</span> record appended against its id, so every
+ending below is the same shape. What is missing is not machinery but a <strong>reason taxonomy</strong> and a
+<strong>timer</strong>.</p>
+
+<table>
+<tr><th style="width:19%">Ending</th><th style="width:8%">Built</th><th style="width:30%">Real-world scenario</th><th>Behaviour I would mandate</th></tr>
+
+<tr><td>Declined at request</td><td class="yes">yes</td><td>Available balance insufficient when the request
+arrives.</td><td>Record the decline with the arithmetic that produced it; never place a partial hold; return the
+scheme decline code. A decline is terminal, not a state a retry can upgrade.</td></tr>
+
+<tr><td>Duplicate authorization id</td><td class="no">wrong</td><td>Acquirer retransmits after a network
+timeout &mdash; the single most common duplicate in card traffic.</td><td><strong>Current behaviour is a defect.</strong> The
+id must act as an idempotency key: an identical repeat returns the <em>original</em> decision; a repeat with
+different parameters is an error. Today it is rejected outright, so a legitimate retry is refused.</td></tr>
+
+<tr><td>Settled below the held amount</td><td class="yes">yes</td><td>Tip adjustment, partial shipment, fuel or
+hotel pre-auth completing lower.</td><td>Release the residual as an explicit event, never by omission. Support
+several partial settlements up to the authorised amount plus a per-scheme tolerance.</td></tr>
+
+<tr><td>Settled above the held amount</td><td>partial</td><td>Gratuity added after approval; FX drift on
+cross-border.</td><td>Currently allowed with a note. Should be allowed only within a configured per-scheme
+tolerance, exception-queued above it, with the excess always recorded distinctly.</td></tr>
+
+<tr><td>Expiry</td><td class="no">no</td><td>Merchant never captures; abandoned hotel or car-rental
+pre-auth.</td><td>A scheme-specific TTL with the release <em>appended as an event</em>, never a silent drop &mdash;
+otherwise available-balance history stops being reconstructable. The largest gap in this model: a hold here
+pins customer funds forever.</td></tr>
+
+<tr><td>Void / authorization reversal</td><td class="no">no</td><td>Cancelled at the till; merchant voids
+before capture.</td><td>A distinct release reason, separable from expiry in reporting, since the two mean
+opposite things about merchant behaviour.</td></tr>
+
+<tr><td>Downward adjustment</td><td class="no">no</td><td>Order amended lower before capture.</td><td>Append a
+reduction against the authorization. Never mutate the original hold.</td></tr>
+
+<tr><td>Settlement with no authorization</td><td class="yes">yes</td><td>Force-post, offline approval below
+floor limit, out-of-order scheme files.</td><td>Hard rejection is right for the ledger core and insufficient as
+whole-system policy: banks are frequently obliged to honour force-posts. Reject from the matching path, route
+to an exception queue under explicit policy, never apply silently.</td></tr>
+
+<tr><td>Account frozen or closed while held</td><td class="no">no</td><td>Sanctions freeze, fraud block,
+customer death, account closure.</td><td>The hold survives the block. Release requires an authorised event, and
+a frozen account must never auto-release a hold into a payable balance.</td></tr>
+
+<tr><td>Outlives the reporting window</td><td class="yes">implicit</td><td>An authorization open across a period
+boundary.</td><td>Boundaries must never implicitly resolve holds. Open authorizations carry forward
+untouched.</td></tr>
+</table>
+
+<h2><span class="n">4</span>What I cut, and the risk each defers</h2>
+
+<table>
+<tr><th style="width:29%">Simplification</th><th>Production risk deferred</th></tr>
+
+<tr><td><strong>Single-sided postings</strong> &mdash; no double entry, no contra leg, no general ledger</td>
+<td>The largest structural gap. Balances are customer-side only, so there is no trial balance and no way to
+prove the bank's books balance. Every figure here is internally consistent and externally unattached.</td></tr>
+
+<tr><td><strong>No ingestion idempotency</strong></td><td>A replayed credit or debit posts twice; only authorization
+ids and reversals are guarded. Double-posting on retry is the most common real failure mode in payments, and
+this design has no defence against it.</td></tr>
+
+<tr><td><strong>No durability</strong></td><td>Nothing survives a restart, so the core is a calculator rather than a
+system of record. Deliberate for the brief; disqualifying beyond it.</td></tr>
+
+<tr><td><strong>No concurrency control</strong></td><td>One thread, one replay, one journal. No locking, no ordering
+guarantee across partitions, and a JVM-local sequence counter that two writers would collide on.</td></tr>
+
+<tr><td><strong>Days as integers &mdash; no clock, timezone or cut-off</strong></td><td>The day boundary is exactly where
+value-date disputes occur in practice: Gulf Standard Time against UTC against a scheme cut-off. Modelled
+away entirely.</td></tr>
+
+<tr><td><strong>No back-value horizon</strong></td><td>Section 2 in full. Unbounded backdating is accepted silently
+today.</td></tr>
+
+<tr><td><strong>No authorization expiry</strong></td><td>Customer funds pinned indefinitely by an abandoned
+hold.</td></tr>
+
+<tr><td><strong>No fee-reversal policy</strong></td><td>Documented as a failing test rather than hidden, but still
+unresolved: fees outlive the reversal of their own cause.</td></tr>
+
+<tr><td><strong>No overdraft limit</strong></td><td>Booked debits post unconditionally, so authorised and unauthorised
+overdrafts are indistinguishable &mdash; and they differ in fee eligibility, pricing and regulatory
+treatment.</td></tr>
+
+<tr><td><strong>No FX</strong></td><td>A fee in a currency the account does not hold raises rather than degrades. The
+refusal is deliberate, but in production it is a fee run that aborts rather than one that flags.</td></tr>
+
+<tr><td><strong>Rounding difference absorbed, not posted</strong></td><td>The capitalised total is the sum of rounded
+daily accruals; the AED 0.01 divergence from rounding the exact sum is simply not created. In a real bank that
+difference belongs in a rounding-difference account where it can be reported.</td></tr>
+
+<tr><td><strong>No day-count convention</strong></td><td>A flat daily rate with no ACT/360 versus ACT/365 basis &mdash; a
+classic and expensive source of customer dispute.</td></tr>
+
+<tr><td><strong>Report is a formatted string</strong></td><td>No structured export, so nothing downstream &mdash; GL,
+regulatory reporting, data warehouse &mdash; can consume it without parsing prose.</td></tr>
+</table>
+
+<p class="foot"><strong>If three of these had to be closed before anything else:</strong> single-sided postings, because
+without a contra leg this is not a ledger a bank can book from; ingestion idempotency, because retries are
+certain and double-posting is silent; and the back-value horizon, because it is the one control that converts
+an unbounded operational, regulatory and computational surface into a bounded one. The remainder are
+schedulable. Those three are not.</p>
+
+</body></html>

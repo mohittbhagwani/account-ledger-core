@@ -265,6 +265,10 @@ a list.
 - **[REJECTED.md](REJECTED.md)** — the four acceptance criteria refused, with
   reasoning, plus eight approaches abandoned mid-build and why.
 - **[WORKLOG.md](WORKLOG.md)** — what happened, when, including the mistakes.
+- **[Architecture-and-Trade-offs.pdf](Architecture-and-Trade-offs.pdf)** — append-only at
+  100x, the operational and regulatory surface value dating creates in a UAE-licensed
+  bank, every way an authorization can end other than settlement, and what was cut.
+  Source: [docs/architecture.html](docs/architecture.html).
 
 Four of the eight acceptance criteria are wrong: **2, 6, 7 and 8**. Criterion 5 is
 a true invariant whose premise never holds. Each refusal is backed by a test that
