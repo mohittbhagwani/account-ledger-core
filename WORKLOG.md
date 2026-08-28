@@ -178,6 +178,32 @@ for the Java layout, so build output and IDE metadata had been committed alongsi
 the source since the first commit. Removed from the index, `.gitignore` rewritten.
 Recorded rather than amended away — the mistake is in the history where it belongs.
 
+### 22:12 — cleaned two sources of noise out of the run
+
+Ran the suite on a clean checkout and read the output as a reviewer would rather
+than grepping it for the numbers. Two things were wrong with it, neither
+affecting a single figure:
+
+**Mockito was on the test classpath and unused.** `spring-boot-starter-test`
+pulls it in, its inline mock maker self-attaches a Java agent, and the JDK prints
+four warnings about that on every run. Nothing in the suite mocks anything -- the
+domain is pure functions over immutable records, so the tests construct real
+objects and assert on real numbers. Excluded it. A mock here would only let a
+test agree with itself.
+
+**Spring's TestContext bootstrapper logged at INFO from inside the report.** Two
+lines about not detecting default configuration classes -- expected for a
+`@SpringBootTest` with no nested `@Configuration` -- landed in the middle of the
+replay output. The logging config in `application.yml` cannot reach them because
+they are emitted before the application context exists. Added
+`src/test/resources/logback-test.xml`.
+
+Left alone deliberately: the replay report still prints during phase 1, because
+`SpringWiringTest` boots a real context and Spring Boot runs `CommandLineRunner`
+beans when it does. It is verbose, but it means the wired application is actually
+exercised rather than merely described. Suppressing it would buy tidier output by
+giving up the only end-to-end check of the Spring path.
+
 ---
 
 ## Things I would do differently

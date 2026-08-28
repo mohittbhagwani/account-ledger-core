@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Spring's TestContext bootstrapper logs at INFO before the application context
+  exists, so the logging config in application.yml cannot reach it. Those two
+  lines about "could not detect default configuration classes" are expected
+  behaviour for a @SpringBootTest with no nested @Configuration, and they arrive
+  in the middle of the replay report, which is where they do the most damage to
+  readability.
+
+  The report itself goes to System.out directly and is unaffected by this file.
+-->
+<configuration>
+  <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+    <encoder>
+      <pattern>%-5level %logger{0} - %msg%n</pattern>
+    </encoder>
+  </appender>
+
+  <root level="WARN">
+    <appender-ref ref="CONSOLE"/>
+  </root>
+</configuration>
