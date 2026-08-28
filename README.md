@@ -40,6 +40,22 @@ Individual phases: `./run-tests.sh 1`, `./run-tests.sh 2`.
 Plain Maven works too — `./mvnw test` runs the green suite and excludes the known
 failure; `./mvnw test -Dtest=KnownFailureTest` runs just the failure.
 
+### In a container
+
+```bash
+docker build -t account-ledger-core:1.0.0 .
+docker run --rm account-ledger-core:1.0.0
+```
+
+Identical output to the host run. No port to expose, no volume to mount, no
+`docker compose` — it is a batch process that replays ten events, prints a report
+and exits. The green suite runs during the image build, so an image cannot be
+produced from a broken ledger.
+
+The container is packaging, not architecture. It adds no database, no web layer
+and no persistence unit, and it is not a route around the brief's constraints —
+see [Why there is no database](#why-there-is-no-database).
+
 ---
 
 ## Reading the output
@@ -196,6 +212,47 @@ src/main/java/com/paysecure/ledger/
   report/     ReportBuilder, ReportRenderer    -- purely derived, stores nothing
   ReplayRunner                                 -- CommandLineRunner: replay and print
 ```
+
+---
+
+## Why there is no database
+
+The brief forbids persistence and databases, and the reasonable next thought is
+that an in-memory database like H2 would satisfy the spirit of that — it forgets
+on shutdown, after all. It would not, for a reason that matters more than the
+rule.
+
+The central rule here is *"the ledger is append-only, no event record is ever
+mutated or deleted."* Right now that is **structurally impossible to violate**:
+`Journal` exposes no `set`, `remove`, `update` or `clear` method, every record is
+an immutable Java record with final fields, and every read hands back an
+unmodifiable copy. `AppendOnlyJournalTest.onlyAppendMutates` asserts this by
+reflection, so the guarantee survives future edits by people who have not read
+this file.
+
+Put the journal in a table and that guarantee downgrades to a promise. A table
+supports `UPDATE` and `DELETE`; append-only becomes "nobody has written that SQL
+yet". Recovering a fraction of what the type system currently gives away for free
+would take `REVOKE UPDATE, DELETE` grants or insert-only triggers.
+
+H2 in-memory is also still a database — JDBC, a connection pool, a SQL dialect,
+transaction boundaries, a schema. The brief says no database, not no durable
+database. And it would buy nothing here: no concurrency, no durability
+requirement, no query surface beyond folding value dates over sixteen postings.
+
+**When a database would genuinely earn its place** — worth stating so this is not
+just a defence of the status quo:
+
+- the window stops being six days and becomes years of postings, at which point
+  folding a list is no longer viable and you want indexed value-date range scans
+  plus periodic balance snapshots;
+- more than one process replays or appends concurrently;
+- the journal has to survive restart, i.e. become an actual system of record;
+- auditors need ad-hoc queries over history.
+
+At that point the right shape is an insert-only table with `UPDATE` and `DELETE`
+revoked, or a purpose-built event store — not an embedded database standing in for
+a list.
 
 ---
 
