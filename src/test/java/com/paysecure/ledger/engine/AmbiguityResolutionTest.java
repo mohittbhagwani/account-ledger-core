@@ -78,7 +78,7 @@ class AmbiguityResolutionTest {
     }
 
     @Test
-    @DisplayName("D: both OFF -- the most forgiving reading, AED 50.10 cheaper for the customer")
+    @DisplayName("D: both OFF -- the most forgiving reading, AED 49.90 better for the customer")
     void neitherRetro() {
         Journal j = Replays.with(LedgerProperties.defaults()
                 .withRetroFeeAssessment(false)
