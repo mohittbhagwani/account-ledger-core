@@ -59,8 +59,17 @@ class SpringWiringTest {
         assertThat(context.getBean(ReportRenderer.class)).isNotNull();
         assertThat(runner).isNotNull();
 
-        // The constraints in the brief, asserted rather than promised.
-        assertThat(context.getBeanNamesForType(javax.sql.DataSource.class)).isEmpty();
+        // BRANCH DIFFERENCE (feat/h2-journal). On main this asserts that NO
+        // DataSource bean exists -- that is how the brief's "no database"
+        // constraint is enforced rather than merely intended. This branch adds
+        // one deliberately, so the assertion is inverted here. It is the single
+        // most honest line in the diff: main fails the build if a database
+        // appears, and this branch fails the build if it does not.
+        assertThat(context.getBeanNamesForType(javax.sql.DataSource.class))
+                .as("this branch is the H2 variant; main asserts the opposite")
+                .isNotEmpty();
+
+        // Still no web layer, on either branch.
         assertThat(context.containsBean("dispatcherServlet")).isFalse();
         assertThat(context.getEnvironment().getProperty("spring.main.web-application-type"))
                 .isEqualTo("none");

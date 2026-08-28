@@ -33,6 +33,25 @@
       <artifactId>spring-boot-starter</artifactId>
     </dependency>
 
+    <!-- ===================================================================
+         BRANCH-ONLY DEPENDENCIES (feat/h2-journal).
+         main has neither of these, and README.md explains why. They exist here
+         to make the H2-backed journal a thing that can be measured rather than
+         argued about. See H2-VARIANT.md for what it costs.
+         =================================================================== -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-data-jpa</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>com.h2database</groupId>
+      <artifactId>h2</artifactId>
+      <!-- compile, not runtime: AppendOnlyTrigger implements org.h2.api.Trigger,
+           because the append-only rule is enforced inside the database on this
+           branch rather than only by the Java types. -->
+      <scope>compile</scope>
+    </dependency>
+
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-test</artifactId>

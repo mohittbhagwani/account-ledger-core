@@ -80,6 +80,8 @@ public class ReportRenderer {
                 .append("% per day on positive closing balances only\n");
         out.append("rounding          ").append(Currency.ROUNDING)
                 .append("; instalment residual to ").append(p.instalmentResidual()).append('\n');
+        out.append("journal storage   ")
+                .append(report.replay().journal().store().describe()).append('\n');
         out.append("ambiguity flags   retro-fee-assessment=").append(p.retroFeeAssessment())
                 .append("  retro-interest-recompute=").append(p.retroInterestRecompute())
                 .append("  settlement-releases-full-hold=").append(p.settlementReleasesFullHold())

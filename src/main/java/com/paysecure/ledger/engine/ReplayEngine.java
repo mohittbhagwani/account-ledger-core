@@ -9,6 +9,8 @@ import com.paysecure.ledger.journal.EntryKind;
 import com.paysecure.ledger.journal.HoldAction;
 import com.paysecure.ledger.journal.HoldRecord;
 import com.paysecure.ledger.journal.Journal;
+import com.paysecure.ledger.journal.store.InMemoryJournalStore;
+import com.paysecure.ledger.journal.store.JournalStore;
 import com.paysecure.ledger.journal.Posting;
 import com.paysecure.ledger.money.Allocator;
 import com.paysecure.ledger.money.Money;
@@ -55,8 +57,19 @@ public class ReplayEngine {
         return properties;
     }
 
+    /** Replays into heap storage. This is what {@code main} always does. */
     public ReplayResult replay(AccountRegistry registry, List<LedgerEvent> events) {
-        Journal journal = new Journal(registry);
+        return replay(registry, events, new InMemoryJournalStore());
+    }
+
+    /**
+     * Replays into the supplied storage. Exists so the H2-backed store on branch
+     * feat/h2-journal can be driven through exactly the same engine and compared
+     * against the heap run on equal terms.
+     */
+    public ReplayResult replay(AccountRegistry registry, List<LedgerEvent> events,
+                               JournalStore store) {
+        Journal journal = new Journal(registry, store);
 
         bookOpeningBalances(registry, journal);
 

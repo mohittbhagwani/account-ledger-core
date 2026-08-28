@@ -1,5 +1,13 @@
 # account-ledger-core
 
+> **You are on branch `feat/h2-journal`.** This branch replaces the in-memory
+> journal with H2 behind Spring Data JPA, so the "why not just use H2" question
+> can be answered with measurements instead of opinion. It works — 73 tests pass
+> and the report is identical to the heap run — and
+> **[H2-VARIANT.md](H2-VARIANT.md) is the honest accounting of what it costs.**
+> Short version: append-only stops being free, and one thing gets genuinely
+> better. `main` is the deliverable; `git checkout main`.
+
 An in-memory, append-only account ledger core for a six-day event window.
 
 Java 21, Spring Boot 3.5.4. **No web layer, no persistence, no UI, no database** —

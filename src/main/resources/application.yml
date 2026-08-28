@@ -5,6 +5,25 @@ spring:
     # "no web layer" constraint is explicit in configuration as well as in the pom.
     web-application-type: none
 
+  # BRANCH-ONLY (feat/h2-journal). main has no datasource at all.
+  datasource:
+    url: jdbc:h2:mem:ledger;DB_CLOSE_DELAY=-1
+    driver-class-name: org.h2.Driver
+    username: sa
+    password: ""
+  jpa:
+    hibernate:
+      ddl-auto: create
+    # Hibernate creates the tables first, then schema.sql adds the sequence and
+    # the append-only triggers on top of them.
+    defer-datasource-initialization: true
+    open-in-view: false
+    properties:
+      hibernate.format_sql: false
+  sql:
+    init:
+      mode: always
+
 logging:
   level:
     root: WARN
