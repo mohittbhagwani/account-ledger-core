@@ -1,11 +1,12 @@
 package com.paysecure.ledger.journal;
 
 import com.paysecure.ledger.account.AccountRegistry;
+import com.paysecure.ledger.journal.store.InMemoryJournalStore;
+import com.paysecure.ledger.journal.store.JournalStore;
 import com.paysecure.ledger.money.Currency;
 import com.paysecure.ledger.money.Money;
 
 import java.math.BigDecimal;
-import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
@@ -34,20 +35,25 @@ import java.util.Set;
 public final class Journal {
 
     private final AccountRegistry registry;
+    private final JournalStore store;
 
-    private final List<Posting> postings = new ArrayList<>();
-    private final List<HoldRecord> holds = new ArrayList<>();
-    private final List<Decision> decisions = new ArrayList<>();
-    private final List<FeeAssessment> feeAssessments = new ArrayList<>();
-    private final List<Accrual> accruals = new ArrayList<>();
-    private final List<Capitalisation> capitalisations = new ArrayList<>();
-    private final List<DayClose> dayCloses = new ArrayList<>();
-    private final List<String> notes = new ArrayList<>();
-
-    private long nextSeq = 1;
-
+    /** Defaults to heap storage. This is the constructor {@code main} uses. */
     public Journal(AccountRegistry registry) {
+        this(registry, new InMemoryJournalStore());
+    }
+
+    /**
+     * Storage is injected so the same journal semantics can run over heap lists or
+     * over H2 without the folding, the queries or the append-only discipline
+     * knowing which. See {@link JournalStore}.
+     */
+    public Journal(AccountRegistry registry, JournalStore store) {
         this.registry = registry;
+        this.store = store;
+    }
+
+    public JournalStore store() {
+        return store;
     }
 
     // ---------------------------------------------------------------- appends
@@ -60,18 +66,18 @@ public final class Journal {
                     "posting to " + accountId + " must be in " + expected
                             + ", got " + amount.currency());
         }
-        Posting posting = new Posting(nextSeq++, eventId, accountId, kind, amount,
+        Posting posting = new Posting(store.allocateSequence(), eventId, accountId, kind, amount,
                 presentedDay, valueDate, reference, memo);
-        postings.add(posting);
+        store.add(posting);
         return posting;
     }
 
     public HoldRecord appendHold(String eventId, String accountId, String authorizationId,
                                  HoldAction action, Money amount, int presentedDay,
                                  int valueDate, String memo) {
-        HoldRecord record = new HoldRecord(nextSeq++, eventId, accountId, authorizationId,
-                action, amount, presentedDay, valueDate, memo);
-        holds.add(record);
+        HoldRecord record = new HoldRecord(store.allocateSequence(), eventId, accountId,
+                authorizationId, action, amount, presentedDay, valueDate, memo);
+        store.add(record);
         return record;
     }
 
@@ -79,84 +85,86 @@ public final class Journal {
                                    String accountId, int presentedDay, Disposition disposition,
                                    String reasonCode, String detail,
                                    List<Long> postingSeqs, List<Long> holdSeqs) {
-        Decision decision = new Decision(nextSeq++, streamIndex, eventId, description, accountId,
-                presentedDay, disposition, reasonCode, detail, postingSeqs, holdSeqs);
-        decisions.add(decision);
+        Decision decision = new Decision(store.allocateSequence(), streamIndex, eventId,
+                description, accountId, presentedDay, disposition, reasonCode, detail,
+                postingSeqs, holdSeqs);
+        store.add(decision);
         return decision;
     }
 
     public FeeAssessment appendFeeAssessment(String accountId, int forDay, int assessedOnDay,
                                              Money preFeeBalance, Money fee, long postingSeq) {
-        FeeAssessment assessment = new FeeAssessment(nextSeq++, accountId, forDay, assessedOnDay,
-                preFeeBalance, fee, postingSeq);
-        feeAssessments.add(assessment);
+        FeeAssessment assessment = new FeeAssessment(store.allocateSequence(), accountId, forDay,
+                assessedOnDay, preFeeBalance, fee, postingSeq);
+        store.add(assessment);
         return assessment;
     }
 
     public Accrual appendAccrual(String accountId, int day, Money basis, BigDecimal exact,
                                  Money rounded, Accrual.BasisSource source) {
-        Accrual accrual = new Accrual(nextSeq++, accountId, day, basis, exact, rounded, source);
-        accruals.add(accrual);
+        Accrual accrual = new Accrual(store.allocateSequence(), accountId, day, basis, exact,
+                rounded, source);
+        store.add(accrual);
         return accrual;
     }
 
     public Capitalisation appendCapitalisation(String accountId, int day, List<Accrual> dayAccruals,
                                               Money total, Money sumOfRounded,
                                               Money roundedSumOfExact, long postingSeq) {
-        Capitalisation capitalisation = new Capitalisation(nextSeq++, accountId, day, dayAccruals,
-                total, sumOfRounded, roundedSumOfExact, postingSeq);
-        capitalisations.add(capitalisation);
+        Capitalisation capitalisation = new Capitalisation(store.allocateSequence(), accountId, day,
+                dayAccruals, total, sumOfRounded, roundedSumOfExact, postingSeq);
+        store.add(capitalisation);
         return capitalisation;
     }
 
     public DayClose appendDayClose(String accountId, int day, Money observedPreFee,
                                    Money observedClosing, List<Integer> feeDaysBooked) {
-        DayClose close = new DayClose(nextSeq++, accountId, day, observedPreFee, observedClosing,
-                feeDaysBooked);
-        dayCloses.add(close);
+        DayClose close = new DayClose(store.allocateSequence(), accountId, day, observedPreFee,
+                observedClosing, feeDaysBooked);
+        store.add(close);
         return close;
     }
 
     public void appendNote(String note) {
-        notes.add(note);
+        store.addNote(note);
     }
 
     // ------------------------------------------------------------- read views
 
     public List<Posting> postings() {
-        return List.copyOf(postings);
+        return store.postings();
     }
 
     public List<HoldRecord> holds() {
-        return List.copyOf(holds);
+        return store.holds();
     }
 
     public List<Decision> decisions() {
-        return List.copyOf(decisions);
+        return store.decisions();
     }
 
     public List<FeeAssessment> feeAssessments() {
-        return List.copyOf(feeAssessments);
+        return store.feeAssessments();
     }
 
     public List<Accrual> accruals() {
-        return List.copyOf(accruals);
+        return store.accruals();
     }
 
     public List<Capitalisation> capitalisations() {
-        return List.copyOf(capitalisations);
+        return store.capitalisations();
     }
 
     public List<DayClose> dayCloses() {
-        return List.copyOf(dayCloses);
+        return store.dayCloses();
     }
 
     public List<String> notes() {
-        return List.copyOf(notes);
+        return store.notes();
     }
 
     public long nextSequence() {
-        return nextSeq;
+        return store.nextSequence();
     }
 
     public AccountRegistry registry() {
@@ -164,14 +172,14 @@ public final class Journal {
     }
 
     public Decision decisionFor(String eventId) {
-        return decisions.stream()
+        return store.decisions().stream()
                 .filter(d -> d.eventId().equals(eventId))
                 .findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("no decision for " + eventId));
     }
 
     public List<Posting> postingsFor(String eventId) {
-        return postings.stream().filter(p -> p.eventId().equals(eventId)).toList();
+        return store.postings().stream().filter(p -> p.eventId().equals(eventId)).toList();
     }
 
     // --------------------------------------------------------------- balances
@@ -197,7 +205,7 @@ public final class Journal {
     public Money activeHolds(String accountId, int day, long uptoSeq) {
         Currency currency = registry.currencyOf(accountId);
         Map<String, Long> netUnits = new HashMap<>();
-        for (HoldRecord record : holds) {
+        for (HoldRecord record : store.holds()) {
             if (!record.accountId().equals(accountId)) {
                 continue;
             }
@@ -234,7 +242,7 @@ public final class Journal {
     /** Total placed under an authorization id, or null if it was never placed. */
     public Money placedUnder(String authorizationId) {
         Money total = null;
-        for (HoldRecord record : holds) {
+        for (HoldRecord record : store.holds()) {
             if (record.authorizationId().equals(authorizationId)
                     && record.action() == HoldAction.PLACE) {
                 total = total == null ? record.amount() : total.plus(record.amount());
@@ -253,7 +261,7 @@ public final class Journal {
             return false;
         }
         Money released = Money.zero(placed.currency());
-        for (HoldRecord record : holds) {
+        for (HoldRecord record : store.holds()) {
             if (record.authorizationId().equals(authorizationId)
                     && record.action() == HoldAction.RELEASE) {
                 released = released.plus(record.amount());
@@ -264,12 +272,12 @@ public final class Journal {
 
     /** Has an overdraft fee already been assessed for this account and day? */
     public boolean hasOverdraftFeeFor(String accountId, int day) {
-        return feeAssessments.stream()
+        return store.feeAssessments().stream()
                 .anyMatch(f -> f.accountId().equals(accountId) && f.forDay() == day);
     }
 
     public boolean isReversed(String eventId) {
-        return postings.stream()
+        return store.postings().stream()
                 .anyMatch(p -> p.kind() == EntryKind.REVERSAL
                         && ("reverses:" + eventId).equals(p.reference()));
     }
@@ -321,7 +329,7 @@ public final class Journal {
         }
 
         public List<Posting> postings() {
-            return Journal.this.postings.stream()
+            return store.postings().stream()
                     .filter(p -> p.accountId().equals(accountId))
                     .filter(p -> p.valueDate() <= asOfValueDate)
                     .filter(p -> p.seq() <= uptoSeq)
