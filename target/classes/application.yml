@@ -1,0 +1,27 @@
+spring:
+  main:
+    banner-mode: off
+    # Redundant with the absence of spring-boot-starter-web, but stated so the
+    # "no web layer" constraint is explicit in configuration as well as in the pom.
+    web-application-type: none
+
+logging:
+  level:
+    root: WARN
+  pattern:
+    console: "%-5level %logger{0} - %msg%n"
+
+# Every tunable constant lives here and nowhere else. NUMBERS.md explains each
+# value, and LedgerProperties.defaults() mirrors this block; a test asserts the
+# two agree so the documentation cannot silently drift from the configuration.
+ledger:
+  overdraft-fee: 25.00
+  overdraft-fee-currency: AED
+  daily-interest-rate: 0.0004
+  first-day: 1
+  last-day: 6
+  capitalisation-day: 6
+  retro-fee-assessment: true
+  retro-interest-recompute: true
+  settlement-releases-full-hold: true
+  instalment-residual: EARLIEST
