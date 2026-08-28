@@ -168,7 +168,15 @@ have found that without being made to justify a constant I had not chosen.
 Also caught a display name asserting AED 50.10 where the actual assertion was
 AED 49.90. Fixed in the same commit.
 
-### 22:08 — this file
+### 22:07 — this file
+
+### 22:07 — commit `8984579` — untracked `target/` and `.idea/`
+
+Noticed on the final check that the repo had 155 tracked files instead of 56: the
+`.gitignore` was the one written during the Python false start and never updated
+for the Java layout, so build output and IDE metadata had been committed alongside
+the source since the first commit. Removed from the index, `.gitignore` rewritten.
+Recorded rather than amended away — the mistake is in the history where it belongs.
 
 ---
 
