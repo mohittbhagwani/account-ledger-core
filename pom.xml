@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-parent</artifactId>
+    <version>3.5.4</version>
+    <relativePath/>
+  </parent>
+
+  <groupId>com.paysecure</groupId>
+  <artifactId>account-ledger-core</artifactId>
+  <version>1.0.0</version>
+  <name>account-ledger-core</name>
+  <description>In-memory, append-only account ledger core. No web layer, no persistence, no database.</description>
+
+  <properties>
+    <java.version>21</java.version>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+  </properties>
+
+  <dependencies>
+    <!-- Deliberately spring-boot-starter and NOT spring-boot-starter-web:
+         the brief forbids a web layer. This gives us the Spring context,
+         dependency injection and typed configuration binding, nothing more.
+         There is no spring-boot-starter-data-*, no JDBC, no driver: the ledger
+         lives entirely in memory for the lifetime of one replay. -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-maven-plugin</artifactId>
+      </plugin>
+
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <configuration>
+          <!-- KnownFailureTest is deliverable #5: one test that FAILS against our
+               own design on purpose. It is excluded from the default run so that
+               `mvn test` reports the true state of the green suite, and is run
+               explicitly by ./run-tests.sh phase 2, which asserts it still fails.
+               `-Dtest=KnownFailureTest` overrides this exclusion. -->
+          <excludes>
+            <exclude>**/KnownFailureTest.java</exclude>
+          </excludes>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+</project>
