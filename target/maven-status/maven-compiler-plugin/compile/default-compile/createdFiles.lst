@@ -1,6 +1,7 @@
 com/paysecure/ledger/journal/Posting.class
 com/paysecure/ledger/account/StandardAccounts.class
 com/paysecure/ledger/money/CurrencyMismatchException.class
+com/paysecure/ledger/report/ReportRenderer$1.class
 com/paysecure/ledger/event/EventType.class
 com/paysecure/ledger/LedgerApplication.class
 com/paysecure/ledger/money/Money.class

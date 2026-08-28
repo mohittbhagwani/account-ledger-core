@@ -15,9 +15,9 @@ logging:
 # value, and LedgerProperties.defaults() mirrors this block; a test asserts the
 # two agree so the documentation cannot silently drift from the configuration.
 ledger:
-  overdraft-fee: 25.00
+  overdraft-fee: "25.00"          # quoted: unquoted YAML decimals bind via double and lose scale
   overdraft-fee-currency: AED
-  daily-interest-rate: 0.0004
+  daily-interest-rate: "0.0004"   # quoted for the same reason
   first-day: 1
   last-day: 6
   capitalisation-day: 6

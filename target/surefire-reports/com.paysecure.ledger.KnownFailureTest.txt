@@ -1,0 +1,15 @@
+-------------------------------------------------------------------------------
+Test set: com.paysecure.ledger.KnownFailureTest
+-------------------------------------------------------------------------------
+Tests run: 1, Failures: 1, Errors: 0, Skipped: 0, Time elapsed: 0.066 s <<< FAILURE! -- in com.paysecure.ledger.KnownFailureTest
+com.paysecure.ledger.KnownFailureTest.noFeeSurvivesADayThatEndsSolvent -- Time elapsed: 0.056 s <<< FAILURE!
+java.lang.AssertionError: 
+[every overdraft fee should be justified by the ledger's settled state] 
+Expecting empty but was: ["ACC-001 day 2: fee AED 25.00 stands, but the settled day-2 closing balance before that fee is AED 250.00 (assessed on day 5 against AED -370.00)",
+    "ACC-001 day 4: fee AED 25.00 stands, but the settled day-4 closing balance before that fee is AED 440.00 (assessed on day 5 against AED -180.00)",
+    "ACC-001 day 5: fee AED 25.00 stands, but the settled day-5 closing balance before that fee is AED 415.00 (assessed on day 5 against AED -205.00)"]
+	at com.paysecure.ledger.KnownFailureTest.noFeeSurvivesADayThatEndsSolvent(KnownFailureTest.java:67)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:580)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1596)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1596)
+

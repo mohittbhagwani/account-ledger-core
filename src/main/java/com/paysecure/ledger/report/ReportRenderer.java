@@ -75,7 +75,8 @@ public class ReportRenderer {
                 .append(p.overdraftFee().toPlainString())
                 .append(", once per day per account, on a negative closing balance\n");
         out.append("daily interest    ")
-                .append(p.dailyInterestRate().multiply(new BigDecimal("100")).toPlainString())
+                .append(p.dailyInterestRate().multiply(new BigDecimal("100")).stripTrailingZeros()
+                        .toPlainString())
                 .append("% per day on positive closing balances only\n");
         out.append("rounding          ").append(Currency.ROUNDING)
                 .append("; instalment residual to ").append(p.instalmentResidual()).append('\n');
@@ -109,18 +110,20 @@ public class ReportRenderer {
                         .append(")\n");
             }
 
-            out.append(String.format("  [%2d] %-4s %-18s %-8s %-9s vd d%-2d %s%n",
+            out.append(String.format("  [%2d] %-4s %-22s %-8s %-10s vd d%-2d %s%n",
                     decision.streamIndex(),
                     decision.eventId(),
                     decision.description(),
                     decision.accountId(),
-                    amountOf(journal, decision),
+                    amountOf(report, journal, decision),
                     valueDateOf(journal, decision),
                     decision.disposition()));
             out.append("       ").append(decision.detail()).append('\n');
-            if (!decision.movedMoney() && decision.disposition() != com.paysecure.ledger.journal
-                    .Disposition.APPROVED) {
-                out.append("       no postings created; funds retained\n");
+            switch (decision.disposition()) {
+                case DECLINED -> out.append("       no hold placed, no postings created\n");
+                case REJECTED -> out.append("       no postings created; funds retained in full\n");
+                default -> {
+                }
             }
         }
 
@@ -132,10 +135,20 @@ public class ReportRenderer {
         out.append('\n');
     }
 
-    private String amountOf(Journal journal, Decision decision) {
+    /**
+     * The amount to show against a decision. Postings first; where none were
+     * created -- a rejected settlement, a declined authorization -- fall back to
+     * the amount the event asked for, because "how much did not move" is the
+     * interesting figure on those lines.
+     */
+    private String amountOf(LedgerReport report, Journal journal, Decision decision) {
         List<Posting> postings = journal.postingsFor(decision.eventId());
         if (postings.isEmpty()) {
-            return "-";
+            return report.replay().events().stream()
+                    .filter(e -> e.id().equals(decision.eventId()))
+                    .findFirst()
+                    .map(e -> e.amount() == null ? "-" : e.amount().formatted())
+                    .orElse("-");
         }
         Money total = postings.get(0).amount();
         for (int i = 1; i < postings.size(); i++) {
@@ -337,6 +350,9 @@ public class ReportRenderer {
     private void journalDump(StringBuilder out, Journal journal) {
         out.append(RULE).append('\n');
         out.append("PHASE 5 -- THE JOURNAL, APPEND-ONLY, IN SEQUENCE ORDER\n");
+        out.append("Sequence numbers are shared across all record streams -- postings, holds,\n");
+        out.append("decisions, assessments -- so the gaps below are hold and decision records\n");
+        out.append("interleaved in one total order. Nothing is missing.\n");
         out.append(RULE).append('\n');
         out.append(String.format("  %-5s %-8s %-9s %-24s %14s %8s %8s %s%n",
                 "seq", "event", "account", "kind", "amount", "presented", "value", "reference"));
