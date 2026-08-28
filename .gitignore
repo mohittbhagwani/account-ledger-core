@@ -1,4 +1,15 @@
-__pycache__/
-*.pyc
-.venv/
+# build output
+target/
+
+# IDE
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+.classpath
+.project
+.settings/
+
+# OS
 .DS_Store
